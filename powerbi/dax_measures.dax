@@ -1,0 +1,72 @@
+// Online Retail II: Power BI measures
+// Model: data/model/*.csv
+//   dim_customer[customer_id] -> fact_customer_month[customer_id]
+//   dim_product[StockCode]    -> fact_product_month[StockCode]
+//   a month table on fact_customer_month[month] and fact_product_month[month]
+// Year 1 = Dec 2009–Nov 2010, Year 2 = Dec 2010–Nov 2011 (add a [period] column to the month table)
+
+Revenue =
+SUM ( fact_customer_month[revenue] )
+
+Orders =
+SUM ( fact_customer_month[orders] )
+
+Average Order Value =
+DIVIDE ( [Revenue], [Orders] )
+
+Active Customers =
+DISTINCTCOUNT ( fact_customer_month[customer_id] )
+
+Revenue Year 1 =
+CALCULATE ( [Revenue], dim_month[period] = "Year 1" )
+
+Revenue Year 2 =
+CALCULATE ( [Revenue], dim_month[period] = "Year 2" )
+
+// ---------- Revenue bridge ----------
+
+Lost Customer Revenue =
+SUMX (
+    FILTER ( VALUES ( dim_customer[customer_id] ), [Revenue Year 1] > 0 && ISBLANK ( [Revenue Year 2] ) ),
+    - [Revenue Year 1]
+)
+
+New Customer Revenue =
+SUMX (
+    FILTER ( VALUES ( dim_customer[customer_id] ), ISBLANK ( [Revenue Year 1] ) && [Revenue Year 2] > 0 ),
+    [Revenue Year 2]
+)
+
+Existing Customers Buying Less =
+SUMX (
+    FILTER ( VALUES ( dim_customer[customer_id] ),
+        [Revenue Year 1] > 0 && [Revenue Year 2] > 0 && [Revenue Year 2] < [Revenue Year 1] ),
+    [Revenue Year 2] - [Revenue Year 1]
+)
+
+Existing Customers Buying More =
+SUMX (
+    FILTER ( VALUES ( dim_customer[customer_id] ),
+        [Revenue Year 1] > 0 && [Revenue Year 2] > [Revenue Year 1] ),
+    [Revenue Year 2] - [Revenue Year 1]
+)
+
+// ---------- Early warning ----------
+
+Overdue Customers =
+CALCULATE ( COUNTROWS ( dim_customer ), dim_customer[overdue] = TRUE () )
+
+Overdue Customers Spend Last 12m =
+SUM ( call_list[spend_last_12m] )
+
+High-Value Overdue Customers =
+CALCULATE ( COUNTROWS ( call_list ), call_list[spend_last_12m] >= 1000 )
+
+// ---------- Concentration ----------
+
+Top 10% Revenue Share =
+VAR ranked =
+    ADDCOLUMNS ( VALUES ( dim_customer[customer_id] ), "@rev", [Revenue] )
+VAR topN = ROUNDUP ( COUNTROWS ( ranked ) * 0.1, 0 )
+RETURN
+    DIVIDE ( SUMX ( TOPN ( topN, ranked, [@rev], DESC ), [@rev] ), SUMX ( ranked, [@rev] ) )
